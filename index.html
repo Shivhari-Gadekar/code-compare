@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Code Diff Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .line-number {
+      width: 3rem;
+      text-align: right;
+      padding-right: 0.5rem;
+      color: #999;
+      font-family: monospace;
+    }
+
+    .code-line {
+      font-family: monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .added-bg {
+      background-color: #e6ffed;
+    }
+
+    .removed-bg {
+      background-color: #ffeef0;
+    }
+
+    .unchanged-bg {
+      background-color: white;
+    }
+
+    .inline-add {
+      background-color: #acf2bd;
+    }
+
+    .inline-remove {
+      background-color: #fdb8c0;
+    }
+  </style>
+</head>
+<body class="bg-gray-100 p-10">
+  <h1 class="text-2xl font-bold mb-6">Code Diff Viewer by Shiv</h1>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+    <div>
+      <label class="block mb-2 font-semibold">Old Code</label>
+      <textarea id="oldCode" rows="12" class="w-full p-3 border border-gray-300 rounded-md font-mono text-sm resize-y"></textarea>
+    </div>
+    <div>
+      <label class="block mb-2 font-semibold">New Code</label>
+      <textarea id="newCode" rows="12" class="w-full p-3 border border-gray-300 rounded-md font-mono text-sm resize-y"></textarea>
+    </div>
+  </div>
+
+  <button id="compareBtn" class="bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition mb-4">
+    Compare
+  </button>
+
+  <div id="diffOutput" class="mt-8 overflow-auto bg-white border border-gray-300 rounded-md shadow">
+    <!-- Side-by-side diff will appear here -->
+  </div>
+
+  <script src="https://unpkg.com/diff@5.1.0/dist/diff.min.js"></script>
+  <script>
+    const Diff = window.Diff;
+
+    function escapeHtml(text) {
+      return text.replace(/[&<>"']/g, m => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#039;'
+      })[m]);
+    }
+
+    function highlightWordDiff(oldLine, newLine) {
+      const wordDiff = Diff.diffWords(oldLine, newLine);
+      const oldHTML = [];
+      const newHTML = [];
+
+      wordDiff.forEach(part => {
+        const escaped = escapeHtml(part.value);
+        if (part.added) {
+          newHTML.push(`<span class="inline-add">${escaped}</span>`);
+        } else if (part.removed) {
+          oldHTML.push(`<span class="inline-remove">${escaped}</span>`);
+        } else {
+          oldHTML.push(escaped);
+          newHTML.push(escaped);
+        }
+      });
+
+      return [oldHTML.join(''), newHTML.join('')];
+    }
+
+    function renderSideBySideDiff(oldStr, newStr) {
+      const oldLines = oldStr.split('\n');
+      const newLines = newStr.split('\n');
+
+      const diff = Diff.diffLines(oldStr, newStr);
+
+      let oldLineNum = 1;
+      let newLineNum = 1;
+
+      let html = `
+        <div class="grid grid-cols-2 text-sm font-mono border-t border-gray-300">
+          <div class="bg-gray-50 p-2 font-bold border-b border-gray-300">Old</div>
+          <div class="bg-gray-50 p-2 font-bold border-b border-gray-300">New</div>
+      `;
+
+      const pendingRemoved = [];
+
+      diff.forEach(part => {
+        const lines = part.value.split('\n');
+        if (lines[lines.length - 1] === '') lines.pop();
+
+        lines.forEach(line => {
+          const escapedLine = escapeHtml(line);
+
+          if (part.removed) {
+            pendingRemoved.push({ line: line, lineNum: oldLineNum });
+            oldLineNum++;
+          } else if (part.added) {
+            if (pendingRemoved.length > 0) {
+              const removed = pendingRemoved.shift();
+              const [oldHighlighted, newHighlighted] = highlightWordDiff(removed.line, line);
+
+              html += `
+                <div class="flex border-b border-gray-200 removed-bg">
+                  <div class="line-number">${removed.lineNum}</div>
+                  <div class="code-line w-full p-2">${oldHighlighted}</div>
+                </div>
+                <div class="flex border-b border-gray-200 added-bg">
+                  <div class="line-number">${newLineNum}</div>
+                  <div class="code-line w-full p-2">${newHighlighted}</div>
+                </div>
+              `;
+            } else {
+              html += `
+                <div class="flex border-b border-gray-200">
+                  <div class="line-number"></div>
+                  <div class="code-line w-full p-2"></div>
+                </div>
+                <div class="flex border-b border-gray-200 added-bg">
+                  <div class="line-number">${newLineNum}</div>
+                  <div class="code-line w-full p-2">${escapedLine}</div>
+                </div>
+              `;
+            }
+            newLineNum++;
+          } else {
+            while (pendingRemoved.length > 0) {
+              const removed = pendingRemoved.shift();
+              html += `
+                <div class="flex border-b border-gray-200 removed-bg">
+                  <div class="line-number">${removed.lineNum}</div>
+                  <div class="code-line w-full p-2">${escapeHtml(removed.line)}</div>
+                </div>
+                <div class="flex border-b border-gray-200">
+                  <div class="line-number"></div>
+                  <div class="code-line w-full p-2"></div>
+                </div>
+              `;
+            }
+
+            html += `
+              <div class="flex border-b border-gray-100 unchanged-bg">
+                <div class="line-number">${oldLineNum}</div>
+                <div class="code-line w-full p-2">${escapedLine}</div>
+              </div>
+              <div class="flex border-b border-gray-100 unchanged-bg">
+                <div class="line-number">${newLineNum}</div>
+                <div class="code-line w-full p-2">${escapedLine}</div>
+              </div>
+            `;
+            oldLineNum++;
+            newLineNum++;
+          }
+        });
+      });
+
+      html += '</div>';
+      return html;
+    }
+
+    document.getElementById('compareBtn').addEventListener('click', () => {
+      const oldCode = document.getElementById('oldCode').value;
+      const newCode = document.getElementById('newCode').value;
+      const diffHTML = renderSideBySideDiff(oldCode, newCode);
+      document.getElementById('diffOutput').innerHTML = diffHTML;
+    });
+  </script>
+</body>
+</html>
